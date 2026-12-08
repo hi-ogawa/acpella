@@ -469,12 +469,22 @@ test("service state writes do not clobber external state file changes before rel
     `"echo: __usage_update:54321:200000"`,
   );
 
+  // In-memory state on the running service has the reloaded external edit
   expect(await session.request("/agent list")).toMatchInlineSnapshot(`
     "[⚙️ System]
     - test -> node <cwd>/src/bin/test-agent.js (default)
     - file-agent -> file-agent-command"
   `);
-  expect(await session.request("/session info")).toMatchInlineSnapshot(`
+
+  // A fresh external `acpella exec` reads both the external agent and service usage from disk
+  const verifyTester = await createHandlerTester({ home: tester.config.home });
+  const verifySession = verifyTester.createSession("exec");
+  expect(await verifySession.request("/agent list")).toMatchInlineSnapshot(`
+    "[⚙️ System]
+    - test -> node <cwd>/src/bin/test-agent.js (default)
+    - file-agent -> file-agent-command"
+  `);
+  expect(await verifySession.request("/session info --target test")).toMatchInlineSnapshot(`
     "[⚙️ System]
     session: test
     agent: test
