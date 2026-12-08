@@ -1,7 +1,6 @@
 import fs from "node:fs";
 import { expect, test, vi } from "vitest";
 import type { SplitArgs } from "../lib/command.ts";
-import { TEST_AGENT_COMMAND } from "../state.ts";
 import { writeJsonFile } from "../utils/fs.ts";
 import { createHandlerTester, sanitizeOutput } from "./tester.ts";
 
@@ -386,16 +385,16 @@ test("state auto reloads external state file changes", async ({ onTestFinished }
     - test -> node <cwd>/src/bin/test-agent.js (default)"
   `);
 
-  writeJsonFile(tester.config.stateFile, {
-    version: 2,
-    defaultAgent: "test",
-    agents: {
-      test: { command: TEST_AGENT_COMMAND },
-      "file-agent": { command: "file-agent-command" },
-    },
-    sessions: {},
-    agentSessions: {},
+  const externalTester = await createHandlerTester({
+    home: tester.config.home,
+    start: false,
   });
+  expect(
+    await externalTester.createSession("exec").request("/agent new file-agent file-agent-command"),
+  ).toMatchInlineSnapshot(`
+    "[⚙️ System]
+    Saved new agent: file-agent"
+  `);
 
   vi.advanceTimersByTime(1250);
   expect(await session.request("/agent list")).toMatchInlineSnapshot(`
