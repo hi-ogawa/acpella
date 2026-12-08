@@ -3,7 +3,7 @@ import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { debounce, type Debouncer } from "./timing.ts";
 
-export function writeJsonFile(file: string, value: unknown): void {
+function writeFileAtomic(file: string, content: string): void {
   const dir = path.dirname(file);
   fs.mkdirSync(dir, { recursive: true });
   const tmpFile = path.join(
@@ -11,12 +11,16 @@ export function writeJsonFile(file: string, value: unknown): void {
     `.${path.basename(file)}.${process.pid}.${crypto.randomUUID()}.tmp`,
   );
   try {
-    fs.writeFileSync(tmpFile, JSON.stringify(value, null, 2));
+    fs.writeFileSync(tmpFile, content);
     fs.renameSync(tmpFile, file);
   } catch (error) {
     fs.rmSync(tmpFile, { force: true });
     throw error;
   }
+}
+
+export function writeJsonFile(file: string, value: unknown): void {
+  writeFileAtomic(file, JSON.stringify(value, null, 2));
 }
 
 export function readJsonFile<T>(file: string, defaultValue?: () => T): T {
