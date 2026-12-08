@@ -58,22 +58,18 @@ test("cron auto reloads external cron file changes", async ({ onTestFinished }) 
     No cron jobs."
   `);
 
-  writeJsonFile(tester.config.cronFile, {
-    version: 1,
-    jobs: {
-      "file-job": {
-        id: "file-job",
-        enabled: true,
-        schedule: "2 * * * *",
-        timezone: tester.config.timezone,
-        prompt: "hello-from-file",
-        target: {
-          sessionName: "test",
-          delivery: { repl: true },
-        },
-      },
-    },
+  const externalTester = await createHandlerTester({
+    home: tester.config.home,
+    start: false,
   });
+  expect(
+    await externalTester
+      .createSession("test", { metadata: { cronDeliveryTarget: { repl: true } } })
+      .request("/cron add file-job 2 * * * * -- hello-from-file"),
+  ).toMatchInlineSnapshot(`
+    "[⚙️ System]
+    Added cron job: file-job"
+  `);
 
   vi.advanceTimersByTime(1250);
   expect(await session.request("/cron list --full")).toMatchInlineSnapshot(`
