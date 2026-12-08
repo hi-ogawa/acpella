@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { expect, test, vi } from "vitest";
 import type { SplitArgs } from "../lib/command.ts";
 import { TEST_AGENT_COMMAND } from "../state.ts";
-import { writeJsonFile } from "../utils/fs.ts";
+import { readJsonFile, writeJsonFile } from "../utils/fs.ts";
 import { createHandlerTester, sanitizeOutput } from "./tester.ts";
 
 test("basic", async () => {
@@ -438,6 +438,50 @@ test("state auto reloads external state file changes", async ({ onTestFinished }
     "[⚙️ System]
     - test -> node <cwd>/src/bin/test-agent.js (default)
     - file-agent -> file-agent-command"
+  `);
+});
+
+test("service state writes do not clobber external state file changes before reload", async ({
+  onTestFinished,
+}) => {
+  vi.useFakeTimers({
+    toFake: ["setInterval", "clearInterval"],
+  });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+
+  const tester = await createHandlerTester();
+  const session = tester.createSession("test");
+  expect(await session.request("hello")).toMatchInlineSnapshot(`"echo: hello"`);
+
+  // Simulate an external `acpella exec /agent new` edit before FileWatcher polls
+  const externalState = readJsonFile<{ agents: Record<string, { command: string }> }>(
+    tester.config.stateFile,
+  );
+  externalState.agents["file-agent"] = { command: "file-agent-command" };
+  writeJsonFile(tester.config.stateFile, externalState);
+
+  // Trigger service-side writes (updatedAt + usage_update) without advancing FileWatcher
+  expect(await session.request("__usage_update:54321:200000")).toMatchInlineSnapshot(
+    `"echo: __usage_update:54321:200000"`,
+  );
+
+  expect(await session.request("/agent list")).toMatchInlineSnapshot(`
+    "[⚙️ System]
+    - test -> node <cwd>/src/bin/test-agent.js (default)
+    - file-agent -> file-agent-command"
+  `);
+  expect(await session.request("/session info")).toMatchInlineSnapshot(`
+    "[⚙️ System]
+    session: test
+    agent: test
+    agent session id: __testSession1
+    updated at: <time>
+    verbose: thinking
+    renew: off
+    active turn: no
+    context: 54321 / 200000 tokens (27%)"
   `);
 });
 
