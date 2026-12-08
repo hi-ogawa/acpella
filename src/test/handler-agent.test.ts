@@ -420,7 +420,7 @@ test("configures and applies agent ACP config options", async () => {
     "[⚙️ System]
     New session ready."
   `);
-  await expect(session.request("__config")).rejects.toThrow(
-    "Failed to set ACP config option thought_level=invalid: Internal error: invalid value for thought_level: invalid",
+  await expect(session.request("__config")).rejects.toMatchInlineSnapshot(
+    `[RequestError: Invalid params: invalid value for thought_level: invalid]`,
   );
 });

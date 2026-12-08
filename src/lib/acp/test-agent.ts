@@ -8,6 +8,7 @@ import {
   AgentSideConnection,
   ndJsonStream,
   PROTOCOL_VERSION,
+  RequestError,
   type Agent,
   type InitializeRequest,
   type InitializeResponse,
@@ -183,15 +184,18 @@ class EchoAgent implements Agent {
       throw new Error(`unknown session: ${params.sessionId}`);
     }
     if (typeof params.value !== "string") {
-      throw new Error(`unsupported config value for ${params.configId}`);
+      throw RequestError.invalidParams(
+        undefined,
+        `unsupported config value for ${params.configId}`,
+      );
     }
     if (!(params.configId in DEFAULT_CONFIG_OPTIONS)) {
-      throw new Error(`unknown config option: ${params.configId}`);
+      throw RequestError.invalidParams(undefined, `unknown config option: ${params.configId}`);
     }
     const key = params.configId as ConfigKey;
     const allowed: readonly string[] = DEFAULT_CONFIG_OPTIONS[key];
     if (!allowed.includes(params.value)) {
-      throw new Error(`invalid value for ${key}: ${params.value}`);
+      throw RequestError.invalidParams(undefined, `invalid value for ${key}: ${params.value}`);
     }
     current[key] = params.value;
     // Simulate changing `model` resetting dependent `thought_level` back to default.

@@ -9,7 +9,7 @@ import {
   type ListSessionsResponse,
   type PromptRequest,
 } from "@agentclientprotocol/sdk";
-import { objectPickBy, AsyncIterableQueue, formatError } from "../../utils/index.ts";
+import { objectPickBy, AsyncIterableQueue } from "../../utils/index.ts";
 
 // we spawn a process per session instead of per acp command for simplicity.
 // this is likey more robust without acp agent capability assumption
@@ -105,36 +105,12 @@ async function applySessionConfigOptions(options: {
   // changing the model can reset or change available option values.
   entries.sort(([a], [b]) => (a === "model" ? -1 : b === "model" ? 1 : 0));
   for (const [configId, value] of entries) {
-    try {
-      await options.connection.setSessionConfigOption({
-        sessionId: options.sessionId,
-        configId,
-        value,
-      });
-    } catch (error) {
-      throw new Error(
-        `Failed to set ACP config option ${configId}=${value}: ${formatAcpError(error)}`,
-        { cause: error },
-      );
-    }
+    await options.connection.setSessionConfigOption({
+      sessionId: options.sessionId,
+      configId,
+      value,
+    });
   }
-}
-
-function formatAcpError(error: unknown): string {
-  if (error && typeof error === "object") {
-    const { message, data } = error as { message?: unknown; data?: unknown };
-    const details =
-      data && typeof data === "object" && "details" in data && typeof data.details === "string"
-        ? data.details
-        : undefined;
-    if (typeof message === "string" && details) {
-      return `${message}: ${details}`;
-    }
-    if (typeof message === "string") {
-      return message;
-    }
-  }
-  return formatError(error);
 }
 
 async function spawnAgent({ command, cwd }: { command: string; cwd: string }) {

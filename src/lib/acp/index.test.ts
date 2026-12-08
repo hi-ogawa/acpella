@@ -158,8 +158,8 @@ describe(AgentManager, () => {
         thought_level: "invalid",
       },
     });
-    await expect(manager.newSession({ sessionCwd: root })).rejects.toThrow(
-      "Failed to set ACP config option thought_level=invalid: Internal error: invalid value for thought_level: invalid",
+    await expect(manager.newSession({ sessionCwd: root })).rejects.toMatchInlineSnapshot(
+      `[RequestError: Invalid params: invalid value for thought_level: invalid]`,
     );
   });
 
