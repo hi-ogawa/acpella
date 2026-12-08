@@ -456,7 +456,10 @@ test("service state writes do not clobber external state file changes before rel
   expect(await session.request("hello")).toMatchInlineSnapshot(`"echo: hello"`);
 
   // Simulate an external `acpella exec /agent new` edit before FileWatcher polls
-  const externalTester = await createHandlerTester({ home: tester.config.home });
+  const externalTester = await createHandlerTester({
+    home: tester.config.home,
+    start: false,
+  });
   expect(
     await externalTester.createSession("exec").request("/agent new file-agent file-agent-command"),
   ).toMatchInlineSnapshot(`
@@ -477,7 +480,10 @@ test("service state writes do not clobber external state file changes before rel
   `);
 
   // A fresh external `acpella exec` reads both the external agent and service usage from disk
-  const verifyTester = await createHandlerTester({ home: tester.config.home });
+  const verifyTester = await createHandlerTester({
+    home: tester.config.home,
+    start: false,
+  });
   const verifySession = verifyTester.createSession("exec");
   expect(await verifySession.request("/agent list")).toMatchInlineSnapshot(`
     "[⚙️ System]

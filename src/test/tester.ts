@@ -8,6 +8,7 @@ import { useFs } from "./helper.ts";
 
 export async function createHandlerTester(options?: {
   home?: string;
+  start?: boolean;
   extraCommands?: HandlerExtraCommands;
 }) {
   const root = options?.home ?? useFs({ prefix: "handler" }).root;
@@ -44,8 +45,10 @@ export async function createHandlerTester(options?: {
     getCronRunner: () => cronRunner,
     extraCommands: options?.extraCommands,
   });
-  handler.start();
-  cronRunner.start();
+  if (options?.start ?? true) {
+    handler.start();
+    cronRunner.start();
+  }
   onTestFinished(() => {
     cronRunner.stop();
     handler.stop();
