@@ -12,6 +12,7 @@ test("agent help and list", async () => {
       /agent sessions [agent] - List backend ACP sessions.
       /agent close-session <agent:sessionId> - Close a backend ACP session.
       /agent new <name> <command...> - Save a new agent.
+      /agent config <name> [key=value ...] - Show or update agent ACP config options.
       /agent remove <name> - Remove an agent.
       /agent default [name] - Show or set the default agent."
   `);
@@ -327,4 +328,99 @@ test("removes an agent after cleaning up its stale session mapping", async () =>
     "[⚙️ System]
     - test -> node <cwd>/src/bin/test-agent.js (default)"
   `);
+});
+
+test("configures and applies agent ACP config options", async () => {
+  const tester = await createHandlerTester();
+  const session = tester.createSession("test");
+
+  expect(await session.request("/agent config")).toMatchInlineSnapshot(`
+    "[⚙️ System]
+    Usage: /agent config <name> [key=value ...]"
+  `);
+  expect(await session.request("/agent config unknown")).toMatchInlineSnapshot(`
+    "[⚙️ System]
+    Unknown agent: unknown"
+  `);
+  expect(await session.request("/agent config test")).toMatchInlineSnapshot(`
+    "[⚙️ System]
+    No config options."
+  `);
+  await expect(session.request("/agent config test badarg")).rejects.toThrow(
+    "Invalid argument: badarg\nExpected key=value pairs.",
+  );
+
+  expect(await session.request(`/agent new test-low ${TEST_AGENT_COMMAND}`)).toMatchInlineSnapshot(`
+    "[⚙️ System]
+    Saved new agent: test-low"
+  `);
+  expect(await session.request("/agent config test-low thought_level=low model=alt"))
+    .toMatchInlineSnapshot(`
+    "[⚙️ System]
+    thought_level: low
+    model: alt"
+  `);
+  expect(await session.request("/agent list")).toMatchInlineSnapshot(`
+    "[⚙️ System]
+    - test -> node <cwd>/src/bin/test-agent.js (default)
+    - test-low -> node <cwd>/src/bin/test-agent.js
+      config: thought_level=low model=alt"
+  `);
+
+  expect(await session.request("/session new test-low")).toMatchInlineSnapshot(`
+    "[⚙️ System]
+    New session ready."
+  `);
+  expect(await session.request("__config")).toMatchInlineSnapshot(
+    `"config: model=alt thought_level=low (applied: model=alt, thought_level=low)"`,
+  );
+
+  // Updating agent config applies on the next turn of the existing session.
+  expect(
+    await session.request("/agent config test-low thought_level=medium"),
+  ).toMatchInlineSnapshot(
+    `
+    "[⚙️ System]
+    thought_level: medium
+    model: alt"
+  `,
+  );
+  expect(await session.request("__config")).toMatchInlineSnapshot(
+    `"config: model=alt thought_level=medium (applied: model=alt, thought_level=medium)"`,
+  );
+
+  // Switching the existing conversation to another preset uses the other agent's config.
+  expect(await session.request("/session new test:__testSession1")).toMatchInlineSnapshot(`
+    "[⚙️ System]
+    Loaded session: test:__testSession1"
+  `);
+  expect(await session.request("__config")).toMatchInlineSnapshot(
+    `"config: model=default thought_level=high (applied: none)"`,
+  );
+
+  // Unsetting all keys removes config display from /agent list.
+  expect(await session.request("/agent config test-low model= thought_level="))
+    .toMatchInlineSnapshot(`
+    "[⚙️ System]
+    No config options."
+  `);
+  expect(await session.request("/agent list")).toMatchInlineSnapshot(`
+    "[⚙️ System]
+    - test -> node <cwd>/src/bin/test-agent.js (default)
+    - test-low -> node <cwd>/src/bin/test-agent.js"
+  `);
+
+  // Invalid backend config surfaces as a turn error rather than falling back silently.
+  expect(await session.request("/agent config test-low thought_level=invalid"))
+    .toMatchInlineSnapshot(`
+    "[⚙️ System]
+    thought_level: invalid"
+  `);
+  expect(await session.request("/session new test-low")).toMatchInlineSnapshot(`
+    "[⚙️ System]
+    New session ready."
+  `);
+  await expect(session.request("__config")).rejects.toMatchInlineSnapshot(
+    `[RequestError: Invalid params: invalid value for thought_level: invalid]`,
+  );
 });

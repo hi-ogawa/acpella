@@ -19,6 +19,7 @@ export class AgentManager {
   options: {
     command: string;
     cwd: string;
+    configOptions?: Record<string, string>;
   };
 
   constructor(options: AgentManager["options"]) {
@@ -30,21 +31,41 @@ export class AgentManager {
   // but they are explicitly specified for now
   async newSession({ sessionCwd }: { sessionCwd: string }) {
     const agent = await spawnAgent(this.options);
-    const response = await agent.connection.newSession({
-      cwd: sessionCwd,
-      mcpServers: [],
-    });
-    return new AgentSessionProcess(agent, response.sessionId);
+    try {
+      const response = await agent.connection.newSession({
+        cwd: sessionCwd,
+        mcpServers: [],
+      });
+      await applySessionConfigOptions({
+        connection: agent.connection,
+        sessionId: response.sessionId,
+        configOptions: this.options.configOptions,
+      });
+      return new AgentSessionProcess(agent, response.sessionId);
+    } catch (error) {
+      agent.stop();
+      throw error;
+    }
   }
 
   async loadSession({ sessionCwd, sessionId }: { sessionCwd: string; sessionId: string }) {
     const agent = await spawnAgent(this.options);
-    await agent.connection.loadSession({
-      sessionId,
-      cwd: sessionCwd,
-      mcpServers: [],
-    });
-    return new AgentSessionProcess(agent, sessionId);
+    try {
+      await agent.connection.loadSession({
+        sessionId,
+        cwd: sessionCwd,
+        mcpServers: [],
+      });
+      await applySessionConfigOptions({
+        connection: agent.connection,
+        sessionId,
+        configOptions: this.options.configOptions,
+      });
+      return new AgentSessionProcess(agent, sessionId);
+    } catch (error) {
+      agent.stop();
+      throw error;
+    }
   }
 
   async closeSession({ sessionId }: { sessionId: string }): Promise<void> {
@@ -67,6 +88,30 @@ export class AgentManager {
 }
 
 type AgentProcess = Awaited<ReturnType<typeof spawnAgent>>;
+
+async function applySessionConfigOptions(options: {
+  connection: ClientSideConnection;
+  sessionId: string;
+  configOptions?: Record<string, string>;
+}): Promise<void> {
+  if (!options.configOptions) {
+    return;
+  }
+  const entries = Object.entries(options.configOptions);
+  if (entries.length === 0) {
+    return;
+  }
+  // Apply `model` before dependent options such as `thought_level`, since
+  // changing the model can reset or change available option values.
+  entries.sort(([a], [b]) => (a === "model" ? -1 : b === "model" ? 1 : 0));
+  for (const [configId, value] of entries) {
+    await options.connection.setSessionConfigOption({
+      sessionId: options.sessionId,
+      configId,
+      value,
+    });
+  }
+}
 
 async function spawnAgent({ command, cwd }: { command: string; cwd: string }) {
   const [cmd, ...args] = command.trim().split(/\s+/);

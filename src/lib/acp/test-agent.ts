@@ -8,6 +8,7 @@ import {
   AgentSideConnection,
   ndJsonStream,
   PROTOCOL_VERSION,
+  RequestError,
   type Agent,
   type InitializeRequest,
   type InitializeResponse,
@@ -23,6 +24,9 @@ import {
   type AuthenticateResponse,
   type SetSessionModeRequest,
   type SetSessionModeResponse,
+  type SetSessionConfigOptionRequest,
+  type SetSessionConfigOptionResponse,
+  type SessionConfigOption,
   type PromptRequest,
   type PromptResponse,
   type CancelNotification,
@@ -67,12 +71,56 @@ function writeState(cwd: string, state: TestAgentState): void {
   fs.writeFileSync(stateFile, JSON.stringify(state, null, 2));
 }
 
+const DEFAULT_CONFIG_OPTIONS = {
+  model: ["default", "alt"],
+  thought_level: ["low", "medium", "high"],
+} as const;
+
+type ConfigKey = keyof typeof DEFAULT_CONFIG_OPTIONS;
+
 class EchoAgent implements Agent {
   private connection: AgentSideConnection;
   private pendingCancels = new Map<string, () => void>();
+  // Kept in memory only so a fresh process running `loadSession` starts from
+  // defaults, matching backends such as `agy acp`.
+  private sessionConfig = new Map<string, Record<ConfigKey, string>>();
+  private appliedConfigLog = new Map<string, string[]>();
 
   constructor(connection: AgentSideConnection) {
     this.connection = connection;
+  }
+
+  private initSessionConfig(sessionId: string): void {
+    this.sessionConfig.set(sessionId, {
+      model: "default",
+      thought_level: "high",
+    });
+    this.appliedConfigLog.set(sessionId, []);
+  }
+
+  private renderConfigOptions(sessionId: string): SessionConfigOption[] {
+    const current = this.sessionConfig.get(sessionId) ?? {
+      model: "default",
+      thought_level: "high",
+    };
+    return [
+      {
+        id: "model",
+        name: "Model",
+        category: "model",
+        type: "select",
+        currentValue: current.model,
+        options: DEFAULT_CONFIG_OPTIONS.model.map((value) => ({ value, name: value })),
+      },
+      {
+        id: "thought_level",
+        name: "Thinking Level",
+        category: "thought_level",
+        type: "select",
+        currentValue: current.thought_level,
+        options: DEFAULT_CONFIG_OPTIONS.thought_level.map((value) => ({ value, name: value })),
+      },
+    ];
   }
 
   async initialize(_params: InitializeRequest): Promise<InitializeResponse> {
@@ -88,7 +136,8 @@ class EchoAgent implements Agent {
     state.nextSessionNumber += 1;
     state.sessions.push({ sessionId, cwd: params.cwd });
     writeState(params.cwd, state);
-    return { sessionId };
+    this.initSessionConfig(sessionId);
+    return { sessionId, configOptions: this.renderConfigOptions(sessionId) };
   }
 
   async loadSession(params: LoadSessionRequest): Promise<LoadSessionResponse> {
@@ -96,7 +145,8 @@ class EchoAgent implements Agent {
     if (!state.sessions.some((session) => session.sessionId === params.sessionId)) {
       throw new Error(`unknown session: ${params.sessionId}`);
     }
-    return {};
+    this.initSessionConfig(params.sessionId);
+    return { configOptions: this.renderConfigOptions(params.sessionId) };
   }
 
   async listSessions(params: ListSessionsRequest): Promise<ListSessionsResponse> {
@@ -124,6 +174,36 @@ class EchoAgent implements Agent {
 
   async setSessionMode(_params: SetSessionModeRequest): Promise<SetSessionModeResponse> {
     return {};
+  }
+
+  async setSessionConfigOption(
+    params: SetSessionConfigOptionRequest,
+  ): Promise<SetSessionConfigOptionResponse> {
+    const current = this.sessionConfig.get(params.sessionId);
+    if (!current) {
+      throw new Error(`unknown session: ${params.sessionId}`);
+    }
+    if (typeof params.value !== "string") {
+      throw RequestError.invalidParams(
+        undefined,
+        `unsupported config value for ${params.configId}`,
+      );
+    }
+    if (!(params.configId in DEFAULT_CONFIG_OPTIONS)) {
+      throw RequestError.invalidParams(undefined, `unknown config option: ${params.configId}`);
+    }
+    const key = params.configId as ConfigKey;
+    const allowed: readonly string[] = DEFAULT_CONFIG_OPTIONS[key];
+    if (!allowed.includes(params.value)) {
+      throw RequestError.invalidParams(undefined, `invalid value for ${key}: ${params.value}`);
+    }
+    current[key] = params.value;
+    // Simulate changing `model` resetting dependent `thought_level` back to default.
+    if (key === "model") {
+      current.thought_level = "high";
+    }
+    this.appliedConfigLog.get(params.sessionId)?.push(`${key}=${params.value}`);
+    return { configOptions: this.renderConfigOptions(params.sessionId) };
   }
 
   async prompt(params: PromptRequest): Promise<PromptResponse> {
@@ -193,6 +273,10 @@ class EchoAgent implements Agent {
       reportText = `session: ${params.sessionId}\n${text.replace("__include_session__", "").trim()}`;
     } else if (text === "__session") {
       reportText = `session: ${params.sessionId}`;
+    } else if (text === "__config") {
+      const current = this.sessionConfig.get(params.sessionId);
+      const applied = this.appliedConfigLog.get(params.sessionId) ?? [];
+      reportText = `config: model=${current?.model} thought_level=${current?.thought_level} (applied: ${applied.join(", ") || "none"})`;
     } else if (text === "__ext_notification") {
       await this.connection.extNotification("_test/status_update", { status: "ok" });
       reportText = "ext notification sent";
