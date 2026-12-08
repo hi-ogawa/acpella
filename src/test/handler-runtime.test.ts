@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { expect, test, vi } from "vitest";
 import type { SplitArgs } from "../lib/command.ts";
 import { TEST_AGENT_COMMAND } from "../state.ts";
-import { readJsonFile, writeJsonFile } from "../utils/fs.ts";
+import { writeJsonFile } from "../utils/fs.ts";
 import { createHandlerTester, sanitizeOutput } from "./tester.ts";
 
 test("basic", async () => {
@@ -456,11 +456,13 @@ test("service state writes do not clobber external state file changes before rel
   expect(await session.request("hello")).toMatchInlineSnapshot(`"echo: hello"`);
 
   // Simulate an external `acpella exec /agent new` edit before FileWatcher polls
-  const externalState = readJsonFile<{ agents: Record<string, { command: string }> }>(
-    tester.config.stateFile,
-  );
-  externalState.agents["file-agent"] = { command: "file-agent-command" };
-  writeJsonFile(tester.config.stateFile, externalState);
+  const externalTester = await createHandlerTester({ home: tester.config.home });
+  expect(
+    await externalTester.createSession("exec").request("/agent new file-agent file-agent-command"),
+  ).toMatchInlineSnapshot(`
+    "[⚙️ System]
+    Saved new agent: file-agent"
+  `);
 
   // Trigger service-side writes (updatedAt + usage_update) without advancing FileWatcher
   expect(await session.request("__usage_update:54321:200000")).toMatchInlineSnapshot(

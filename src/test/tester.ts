@@ -6,8 +6,11 @@ import { CronRunner } from "../lib/cron/runner.ts";
 import { CronStore } from "../lib/cron/store.ts";
 import { useFs } from "./helper.ts";
 
-export async function createHandlerTester(options?: { extraCommands?: HandlerExtraCommands }) {
-  const { root } = useFs({ prefix: "handler" });
+export async function createHandlerTester(options?: {
+  home?: string;
+  extraCommands?: HandlerExtraCommands;
+}) {
+  const root = options?.home ?? useFs({ prefix: "handler" }).root;
   const config = loadConfig({
     envFile: false,
     envOverride: {
