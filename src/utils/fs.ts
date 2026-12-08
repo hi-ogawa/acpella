@@ -4,8 +4,19 @@ import { isDeepStrictEqual } from "node:util";
 import { debounce, type Debouncer } from "./timing.ts";
 
 export function writeJsonFile(file: string, value: unknown): void {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(value, null, 2));
+  const dir = path.dirname(file);
+  fs.mkdirSync(dir, { recursive: true });
+  const tmpFile = path.join(
+    dir,
+    `.${path.basename(file)}.${process.pid}.${crypto.randomUUID()}.tmp`,
+  );
+  try {
+    fs.writeFileSync(tmpFile, JSON.stringify(value, null, 2));
+    fs.renameSync(tmpFile, file);
+  } catch (error) {
+    fs.rmSync(tmpFile, { force: true });
+    throw error;
+  }
 }
 
 export function readJsonFile<T>(file: string, defaultValue?: () => T): T {
@@ -53,6 +64,9 @@ export class FileStateManager<T> {
   }
 
   set(updater: (data: T) => void): void {
+    // reload latest disk state first so external edits made before
+    // FileWatcher's poll/debounce window are not clobbered.
+    this.reload();
     // mutate a clone so invalid data won't become in-memory state
     // nor be written to a file.
     const clone = structuredClone(this.state);
