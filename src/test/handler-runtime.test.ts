@@ -442,6 +442,68 @@ test("state auto reloads external state file changes", async ({ onTestFinished }
   `);
 });
 
+test("service state writes do not clobber external state file changes before reload", async ({
+  onTestFinished,
+}) => {
+  vi.useFakeTimers({
+    toFake: ["setInterval", "clearInterval"],
+  });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+
+  const tester = await createHandlerTester();
+  const session = tester.createSession("test");
+  expect(await session.request("hello")).toMatchInlineSnapshot(`"echo: hello"`);
+
+  // Simulate an external `acpella exec /agent new` edit before FileWatcher polls
+  const externalTester = await createHandlerTester({
+    home: tester.config.home,
+    start: false,
+  });
+  expect(
+    await externalTester.createSession("exec").request("/agent new file-agent file-agent-command"),
+  ).toMatchInlineSnapshot(`
+    "[⚙️ System]
+    Saved new agent: file-agent"
+  `);
+
+  // Trigger service-side writes (updatedAt + usage_update) without advancing FileWatcher
+  expect(await session.request("__usage_update:54321:200000")).toMatchInlineSnapshot(
+    `"echo: __usage_update:54321:200000"`,
+  );
+
+  // In-memory state on the running service has the reloaded external edit
+  expect(await session.request("/agent list")).toMatchInlineSnapshot(`
+    "[⚙️ System]
+    - test -> node <cwd>/src/bin/test-agent.js (default)
+    - file-agent -> file-agent-command"
+  `);
+
+  // A fresh external `acpella exec` reads both the external agent and service usage from disk
+  const verifyTester = await createHandlerTester({
+    home: tester.config.home,
+    start: false,
+  });
+  const verifySession = verifyTester.createSession("exec");
+  expect(await verifySession.request("/agent list")).toMatchInlineSnapshot(`
+    "[⚙️ System]
+    - test -> node <cwd>/src/bin/test-agent.js (default)
+    - file-agent -> file-agent-command"
+  `);
+  expect(await verifySession.request("/session info --target test")).toMatchInlineSnapshot(`
+    "[⚙️ System]
+    session: test
+    agent: test
+    agent session id: __testSession1
+    updated at: <time>
+    verbose: thinking
+    renew: off
+    active turn: no
+    context: 54321 / 200000 tokens (27%)"
+  `);
+});
+
 test("extra commands", async () => {
   const echo = vi.fn(async (options: { args: string[]; text: string }) => options);
   const captureSplitArgs = vi.fn(
