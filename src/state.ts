@@ -5,8 +5,11 @@ import { verboseModeSchema } from "./lib/session/verbose.ts";
 import { FileStateManager, FileWatcher } from "./utils/fs.ts";
 import { formatError } from "./utils/index.ts";
 
+const agentConfigOptionsSchema = z.record(z.string().min(1), z.string().min(1));
+
 const agentSchema = z.object({
   command: z.string().min(1),
+  configOptions: agentConfigOptionsSchema.optional(),
 });
 
 const agentKeySchema = z

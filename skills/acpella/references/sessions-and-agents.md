@@ -100,8 +100,16 @@ Use:
 - `/agent sessions [agent]`
 - `/agent close-session <agent:sessionId>`
 - `/agent new <name> <command...>`
+- `/agent config <name> [key=value ...]`
 - `/agent remove <name>`
 - `/agent default [name]`
+
+Use `/agent config <name> [key=value ...]` to attach ACP session `configOptions` (applied via `session/set_config_option` after `session/new` and `session/load`, with `model` applied first). Pass `key=` to unset an option, or pass no `key=value` pairs to inspect saved options without spawning the agent. `/agent list` displays saved options under agents that have them.
+
+```bash
+acpella exec '/agent new agy-med agy acp --disable-telemetry --dangerously-skip-permissions'
+acpella exec '/agent config agy-med model=gemini-4-neon thought_level=medium'
+```
 
 Use `/agent sessions [agent]` only when a human operator explicitly wants backend ACP session discovery. It may start or connect to configured agent processes and should report backend failures as diagnostics. Agents should not use it for routine administration or session selection; prefer `/session list` and `/session info --target <sessionName>` unless the user specifically asks to inspect backend agent sessions.
 

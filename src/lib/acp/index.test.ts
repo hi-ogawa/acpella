@@ -99,6 +99,70 @@ describe(AgentManager, () => {
     await expect(manager.listSessions()).resolves.toEqual({ sessions: [] });
   });
 
+  it("applies configOptions on newSession and loadSession with model first", async () => {
+    const { root } = useFs({ prefix: "acp" });
+    const manager = new AgentManager({
+      command: TEST_AGENT_COMMAND,
+      cwd: root,
+      configOptions: {
+        thought_level: "low",
+        model: "alt",
+      },
+    });
+    const created = await manager.newSession({ sessionCwd: root });
+    try {
+      const updates = await arrayFromAsyncIterator(created.prompt("__config").consume());
+      expect(updates).toMatchInlineSnapshot(`
+        [
+          {
+            "content": {
+              "text": "config: model=alt thought_level=low (applied: model=alt, thought_level=low)",
+              "type": "text",
+            },
+            "sessionUpdate": "agent_message_chunk",
+          },
+        ]
+      `);
+    } finally {
+      created.stop();
+    }
+
+    const loaded = await manager.loadSession({
+      sessionId: created.sessionId,
+      sessionCwd: root,
+    });
+    try {
+      const updates = await arrayFromAsyncIterator(loaded.prompt("__config").consume());
+      expect(updates).toMatchInlineSnapshot(`
+        [
+          {
+            "content": {
+              "text": "config: model=alt thought_level=low (applied: model=alt, thought_level=low)",
+              "type": "text",
+            },
+            "sessionUpdate": "agent_message_chunk",
+          },
+        ]
+      `);
+    } finally {
+      loaded.stop();
+    }
+  });
+
+  it("rejects invalid configOptions", async () => {
+    const { root } = useFs({ prefix: "acp" });
+    const manager = new AgentManager({
+      command: TEST_AGENT_COMMAND,
+      cwd: root,
+      configOptions: {
+        thought_level: "invalid",
+      },
+    });
+    await expect(manager.newSession({ sessionCwd: root })).rejects.toThrow(
+      "Failed to set ACP config option thought_level=invalid: Internal error: invalid value for thought_level: invalid",
+    );
+  });
+
   it("cancel", async () => {
     const { root } = useFs({ prefix: "acp" });
     const manager = new AgentManager({

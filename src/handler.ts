@@ -3,6 +3,12 @@ import type { SessionUpdate } from "@agentclientprotocol/sdk";
 import type { AppConfig } from "./config.ts";
 import { AgentManager } from "./lib/acp/index.ts";
 import type { AgentSessionProcess } from "./lib/acp/index.ts";
+import {
+  mergeAgentConfigOptions,
+  parseAgentConfigArgs,
+  renderAgentConfig,
+  renderAgentListLine,
+} from "./lib/agent-config.ts";
 import { CommandHandler, type CommandTree } from "./lib/command.ts";
 import {
   parseCronArgs,
@@ -90,7 +96,11 @@ export async function createHandler(
     if (!agent) {
       throw new Error(`Unknown agent: ${agentKey}`);
     }
-    return new AgentManager({ command: agent.command, cwd: config.home });
+    return new AgentManager({
+      command: agent.command,
+      cwd: config.home,
+      configOptions: agent.configOptions,
+    });
   }
 
   async function handlePrompt(
@@ -456,12 +466,18 @@ export async function createHandler(
       description: "List configured agents.",
       run: async ({ reply }) => {
         const state = stateStore.get();
-        let response = "";
+        const lines: string[] = [];
         for (const [agentKey, agent] of Object.entries(state.agents)) {
-          const marker = agentKey === state.defaultAgent ? " (default)" : "";
-          response += `- ${agentKey} -> ${agent.command}${marker}\n`;
+          lines.push(
+            renderAgentListLine({
+              agentKey,
+              command: agent.command,
+              configOptions: agent.configOptions,
+              isDefault: agentKey === state.defaultAgent,
+            }),
+          );
         }
-        await reply.system(response || "No agents.");
+        await reply.system(lines.join("\n") || "No agents.");
       },
     },
     {
@@ -579,6 +595,38 @@ ${formatError(error)}
           state.agents[name] = { command };
         });
         await reply.system(`Saved new agent: ${name}`);
+      },
+    },
+    {
+      tokens: ["config"],
+      usage: "/agent config <name> [key=value ...]",
+      description: "Show or update agent ACP config options.",
+      withArgs: true,
+      run: async ({ args, reply, usage }) => {
+        if (args.length === 0) {
+          await reply.system(usage);
+          return;
+        }
+        const { agentKey, updates } = parseAgentConfigArgs(args);
+        if (!stateStore.get().agents[agentKey]) {
+          await reply.system(`Unknown agent: ${agentKey}`);
+          return;
+        }
+        if (updates) {
+          stateStore.set((state) => {
+            const agent = state.agents[agentKey];
+            const next = mergeAgentConfigOptions({
+              current: agent.configOptions,
+              updates,
+            });
+            if (next) {
+              agent.configOptions = next;
+            } else {
+              delete agent.configOptions;
+            }
+          });
+        }
+        await reply.system(renderAgentConfig(stateStore.get().agents[agentKey].configOptions));
       },
     },
     {
