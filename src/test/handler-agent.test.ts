@@ -11,7 +11,7 @@ test("agent help and list", async () => {
       /agent list - List configured agents.
       /agent sessions [agent] - List backend ACP sessions.
       /agent close-session <agent:sessionId> - Close a backend ACP session.
-      /agent new <name> <command...> - Save a new agent.
+      /agent new <name> <command...> - Save a new agent, or update an existing agent's command.
       /agent config <name> [key=value ...] - Show or update agent ACP config options.
       /agent remove <name> - Remove an agent.
       /agent default [name] - Show or set the default agent."
@@ -283,6 +283,40 @@ test("resets a targeted session with a named agent", async () => {
     renew: off
     active turn: no"
   `);
+});
+
+test("updates an existing agent's command and keeps its config options", async () => {
+  const tester = await createHandlerTester();
+  const session = tester.createSession("test");
+
+  expect(await session.request(`/agent new test2 ${TEST_AGENT_COMMAND}`)).toMatchInlineSnapshot(`
+    "[⚙️ System]
+    Saved new agent: test2"
+  `);
+  expect(await session.request("/agent config test2 thought_level=low model=alt"))
+    .toMatchInlineSnapshot(`
+    "[⚙️ System]
+    thought_level: low
+    model: alt"
+  `);
+  expect(await session.request(`/agent new test2 env FOO=1 ${TEST_AGENT_COMMAND}`))
+    .toMatchInlineSnapshot(`
+    "[⚙️ System]
+    Updated agent command: test2"
+  `);
+  expect(await session.request("/agent list")).toMatchInlineSnapshot(`
+    "[⚙️ System]
+    - test -> node <cwd>/src/bin/test-agent.js (default)
+    - test2 -> env FOO=1 node <cwd>/src/bin/test-agent.js
+      config: thought_level=low model=alt"
+  `);
+  expect(await session.request("/session new test2")).toMatchInlineSnapshot(`
+    "[⚙️ System]
+    New session ready."
+  `);
+  expect(await session.request("__config")).toMatchInlineSnapshot(
+    `"config: model=alt thought_level=low (applied: model=alt, thought_level=low)"`,
+  );
 });
 
 test("removes an agent after cleaning up its stale session mapping", async () => {

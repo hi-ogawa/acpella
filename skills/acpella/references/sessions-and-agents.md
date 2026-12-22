@@ -104,6 +104,8 @@ Use:
 - `/agent remove <name>`
 - `/agent default [name]`
 
+`/agent new` on an existing name replaces only its command and keeps its other settings, such as saved config options, so it is also the way to change an agent's command. The reply says `Updated agent command: <name>` in that case. The new command applies from the next turn, including in existing sessions.
+
 Use `/agent config <name> [key=value ...]` to attach ACP session `configOptions` (applied via `session/set_config_option` after `session/new` and `session/load`, with `model` applied first). Pass `key=` to unset an option, or pass no `key=value` pairs to inspect saved options without spawning the agent. `/agent list` displays saved options under agents that have them.
 
 ```bash
