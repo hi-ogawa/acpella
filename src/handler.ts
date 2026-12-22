@@ -582,7 +582,7 @@ ${formatError(error)}
     {
       tokens: ["new"],
       usage: "/agent new <name> <command...>",
-      description: "Save a new agent.",
+      description: "Save a new agent, or update an existing agent's command.",
       withArgs: true,
       run: async ({ args, reply, usage }) => {
         const [name, ...commandParts] = args;
@@ -591,10 +591,14 @@ ${formatError(error)}
           await reply.system(usage);
           return;
         }
+        // Keep other fields such as configOptions when the agent already exists.
+        const existing = stateStore.get().agents[name];
         stateStore.set((state) => {
-          state.agents[name] = { command };
+          state.agents[name] = { ...existing, command };
         });
-        await reply.system(`Saved new agent: ${name}`);
+        await reply.system(
+          existing ? `Updated agent command: ${name}` : `Saved new agent: ${name}`,
+        );
       },
     },
     {

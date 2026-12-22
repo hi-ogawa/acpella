@@ -39,7 +39,7 @@ test("basic", async () => {
       /agent list - List configured agents.
       /agent sessions [agent] - List backend ACP sessions.
       /agent close-session <agent:sessionId> - Close a backend ACP session.
-      /agent new <name> <command...> - Save a new agent.
+      /agent new <name> <command...> - Save a new agent, or update an existing agent's command.
       /agent config <name> [key=value ...] - Show or update agent ACP config options.
       /agent remove <name> - Remove an agent.
       /agent default [name] - Show or set the default agent.
